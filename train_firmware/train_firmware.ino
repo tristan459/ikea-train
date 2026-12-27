@@ -64,6 +64,8 @@ String   pendingSsid, pendingPass; // being tried by JOB_JOINING
 volatile uint8_t lastWifiFailReason = 0;
 int      lastOtaPercent = -1;
 bool     newCodeOnTrial = false;   // true until this code has run long enough to be kept
+bool     bluetoothDown = false;    // Bluetooth was shut down to make room for a download
+String   lastFetchNote;            // how the last self-update went, shown on the phone
 
 // Tell the board package that we decide when new code is "good" (see loop()).
 extern "C" bool verifyRollbackLater() { return true; }
@@ -94,7 +96,7 @@ void setThrottle(int value) {
 
 // Send one line of text to the phone on the settings-reply channel.
 void reply(const String& line) {
-  if (!replyChar || phonesConnected == 0) return;
+  if (bluetoothDown || !replyChar || phonesConnected == 0) return;
   replyChar->setValue(line);
   replyChar->notify();
   delay(12);                       // let the radio send it before the next one
@@ -112,11 +114,11 @@ String field(const String& text, int index) {
 }
 
 void sendInfo() {
-  reply(String("INFO\t") + FIRMWARE_VERSION + "\t" + trainName + "\t" + savedSsid + "\t" + BOARD_LABEL + "\t" + hostName);
+  reply(String("INFO\t") + FIRMWARE_VERSION + "\t" + trainName + "\t" + savedSsid + "\t" + BOARD_LABEL + "\t" + hostName + "\t" + lastFetchNote);
 }
 
 void sendStatus() {
-  if (!statusChar) return;
+  if (bluetoothDown || !statusChar) return;
   uint32_t secs = millis() / 1000;
   uint8_t flags = 0;
   if (headlight)                        flags |= 0x01;
@@ -327,34 +329,78 @@ void startFetch() {
   reply("FETCH\tjoining\t" + savedSsid);
 }
 
-// Runs to the end in one go (about half a minute). Bluetooth keeps working meanwhile.
-void runFetch() {
-  String base = UPDATE_BASE_URL;
-  reply("FETCH\tchecking");
-  Serial.println("Fetch update: asking GitHub which version is published");
+String memoryNote() {
+  return "free memory " + String(ESP.getFreeHeap() / 1024) + " KB, largest piece " + String(ESP.getMaxAllocHeap() / 1024) + " KB";
+}
 
-  String published;
-  {
-    NetworkClientSecure web;
-    web.useBuiltinCACertBundle();          // checks it really is GitHub answering
-    HTTPClient http;
-    http.setTimeout(10000);
-    if (!http.begin(web, base + UPDATE_VERSION_FILE)) { reply("FETCH\tfail\tcould not reach GitHub"); wifiRest(); return; }
-    int code = http.GET();
-    if (code != 200) {
-      http.end();
-      Serial.printf("Fetch update: version check failed, code %d\n", code);
-      reply("FETCH\tfail\tcould not read the published version (code " + String(code) + ")");
-      wifiRest();
-      return;
-    }
-    published = http.getString();
+void noteFetch(const String& note) {
+  lastFetchNote = note;
+  store.putString("fetchnote", note);
+}
+
+// Asks GitHub which version is published. Returns "" and fills `why` if it could not.
+String readPublishedVersion(String& why, bool& couldNotConnect) {
+  couldNotConnect = false;
+  NetworkClientSecure web;
+  web.useBuiltinCACertBundle();            // checks it really is GitHub answering
+  HTTPClient http;
+  http.setTimeout(10000);
+  if (!http.begin(web, String(UPDATE_BASE_URL) + UPDATE_VERSION_FILE)) { why = "could not start the request"; return ""; }
+  int code = http.GET();
+  if (code != 200) {
+    char detail[96] = "";
+    web.lastError(detail, sizeof(detail));
     http.end();
+    couldNotConnect = (code < 0);
+    why = "could not read the published version (code " + String(code) + (detail[0] ? String(", ") + detail : String("")) + "; " + memoryNote() + ")";
+    return "";
   }
+  String published = http.getString();
+  http.end();
   published.trim();
-  if (published.length() == 0 || published.length() > 16) { reply("FETCH\tfail\tthe published version looks wrong"); wifiRest(); return; }
+  if (published.length() == 0 || published.length() > 16) { why = "the published version looks wrong"; return ""; }
+  return published;
+}
+
+// The bench board cannot hold Bluetooth, Wi-Fi and a secure download at once.
+// When that is the problem, Bluetooth is shut down for the download and the
+// train restarts afterwards whatever happens. The outcome is kept for the phone.
+void goQuiet() {
+  Serial.println("Fetch update: not enough memory with Bluetooth on, switching Bluetooth off for the download");
+  reply("FETCH\tquiet");
+  noteFetch("started with Bluetooth off; no result recorded yet");
+  delay(600);                              // let the phone receive that
+  bluetoothDown = true;
+  BLEDevice::deinit(true);
+  delay(300);
+  Serial.print("Fetch update: Bluetooth is off, "); Serial.println(memoryNote());
+}
+
+// Runs to the end in one go (about half a minute).
+void runFetch() {
+  reply("FETCH\tchecking");
+  Serial.print("Fetch update: asking GitHub which version is published, "); Serial.println(memoryNote());
+
+  String why;
+  bool couldNotConnect = false;
+  String published = readPublishedVersion(why, couldNotConnect);
+  if (published.length() == 0 && couldNotConnect && !bluetoothDown) {
+    Serial.print("Fetch update: first try failed, "); Serial.println(why);
+    goQuiet();
+    published = readPublishedVersion(why, couldNotConnect);
+  }
+  if (published.length() == 0) {
+    Serial.print("Fetch update: "); Serial.println(why);
+    noteFetch("failed: " + why);
+    if (bluetoothDown) { delay(300); ESP.restart(); }
+    reply("FETCH\tfail\t" + why);
+    wifiRest();
+    return;
+  }
   if (published == FIRMWARE_VERSION) {
     Serial.println("Fetch update: already up to date");
+    noteFetch("already up to date at " + published);
+    if (bluetoothDown) { delay(300); ESP.restart(); }
     reply("FETCH\tsame\t" + published);
     wifiRest();
     return;
@@ -376,20 +422,24 @@ void runFetch() {
     int percent = total > 0 ? (int)((done * 100LL) / total) : 0;
     if (percent / 10 != lastOtaPercent / 10 || lastOtaPercent < 0) {
       lastOtaPercent = percent;
+      Serial.printf("Fetch update: %d%%\n", percent);
       reply("FETCH\tloading\t" + fetching + "\t" + String(percent));
     }
   });
-  t_httpUpdate_return result = updater.update(web, base + UPDATE_FILE);
+  t_httpUpdate_return result = updater.update(web, String(UPDATE_BASE_URL) + UPDATE_FILE);
   otaRunning = false;
 
   if (result == HTTP_UPDATE_OK) {
     Serial.println("Fetch update: new code stored, restarting");
+    noteFetch("downloaded " + published + (bluetoothDown ? " (with Bluetooth off)" : ""));
     reply("FETCH\tdone\t" + published);
     delay(400);
     ESP.restart();
   } else {
-    String why = updater.getLastErrorString();
+    why = updater.getLastErrorString() + " (" + memoryNote() + ")";
     Serial.print("Fetch update: failed, "); Serial.println(why);
+    noteFetch("failed: " + why);
+    if (bluetoothDown) { delay(300); ESP.restart(); }
     reply("FETCH\tfail\t" + why);
     wifiRest();
   }
@@ -639,6 +689,7 @@ void setup() {
   trainName = store.getString("name", defaultName);
   savedSsid = store.getString("ssid", "");
   savedPass = store.getString("pass", "");
+  lastFetchNote = store.getString("fetchnote", "");
 
   requests = xQueueCreate(4, sizeof(Request));
 
@@ -658,6 +709,8 @@ void setup() {
 
   Serial.print("Name: \""); Serial.print(trainName); Serial.println("\"");
   Serial.print("Saved Wi-Fi: "); Serial.println(savedSsid.length() ? savedSsid : String("none"));
+  if (lastFetchNote.length()) { Serial.print("Last self-update: "); Serial.println(lastFetchNote); }
+  Serial.print("Memory: "); Serial.println(memoryNote());
   Serial.print("Bluetooth ready ("); Serial.print(BLEDevice::getBLEStackString()); Serial.println("). Waiting for a phone.");
 }
 

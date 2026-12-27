@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION "0.2.1"
+#define FIRMWARE_VERSION "0.2.3"
 
 // ---- Hardware fitted (0 = not wired yet, the code skips it) -----------------
 #define HAS_MOTOR   0
