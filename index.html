@@ -107,10 +107,21 @@
     </div>
 
     <div class="panel">
-      <h2>Update mode <span class="badge" id="updBadge">off</span></h2>
+      <h2>Code updates</h2>
+      <dl>
+        <dt>On this train</dt><dd id="verTrain">-</dd>
+        <dt>Latest published</dt><dd id="verLatest">checking</dd>
+      </dl>
+      <div class="row"><button id="fetch" class="primary" type="button" disabled>Check for an update</button></div>
+      <p class="note" id="fetchMsg" role="status" aria-live="polite"></p>
+      <p class="hint">The train downloads new code itself over Wi-Fi. It takes about half a minute.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Laptop update mode <span class="badge" id="updBadge">off</span></h2>
       <button id="update" type="button" disabled>Switch update mode on</button>
       <p class="note" id="updMsg" role="status" aria-live="polite"></p>
-      <p class="hint">Switches itself off after 10 minutes.</p>
+      <p class="hint">Only for loading code from Arduino IDE. Switches itself off after 10 minutes.</p>
     </div>
 
     <div class="panel">
@@ -129,7 +140,7 @@
     </div>
   </section>
 
-  <footer>Page version 2 &middot; works in Chrome on Android</footer>
+  <footer>Page version 3 &middot; works in Chrome on Android</footer>
 </main>
 
 <script>
@@ -145,6 +156,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 let device = null, driveChar = null, statusChar = null, settingsChar = null, replyChar = null;
 let lightOn = false, updateOn = false, savedSsid = '', chosen = null, nets = [], settingsReady = false;
+let trainVersion = '', latestVersion = '', fetching = false;
 
 // Bluetooth allows one operation at a time, so everything goes through this queue.
 let chain = Promise.resolve();
@@ -176,6 +188,8 @@ function onReply(event) {
   const f = line.split('\t');
   switch (f[0]) {
     case 'INFO':
+      trainVersion = f[1] || '';
+      $('verTrain').textContent = trainVersion || '-';
       $('version').textContent = f[1] || '-';
       $('name').textContent = f[2] || '-';
       $('title').textContent = f[2] || 'Train';
@@ -212,6 +226,15 @@ function onReply(event) {
       else if (f[1] === 'error') { say('updMsg', 'The update failed (error ' + f[2] + '). The old code is still running.'); }
       $('update').disabled = false;
       break;
+    case 'FETCH':
+      if (f[1] === 'joining') say('fetchMsg', 'Train is joining ' + f[2] + '.');
+      else if (f[1] === 'checking') say('fetchMsg', 'Train is asking GitHub for the latest version.');
+      else if (f[1] === 'loading') say('fetchMsg', 'Downloading version ' + f[2] + ': ' + f[3] + '%');
+      else if (f[1] === 'same') { fetching = false; say('fetchMsg', 'Already up to date (version ' + f[2] + ').'); }
+      else if (f[1] === 'done') { fetching = false; say('fetchMsg', 'Version ' + f[2] + ' is stored. The train is restarting; connect again in a few seconds.'); }
+      else if (f[1] === 'fail') { fetching = false; say('fetchMsg', 'No update happened: ' + (f[2] || 'unknown reason') + '. The train is still on its old code.'); }
+      refreshButtons();
+      break;
     case 'NAME':
       say('nameMsg', 'Name saved. Restart the train for it to show in the picker.');
       break;
@@ -221,8 +244,23 @@ function onReply(event) {
     case 'ERR':
       say('wifiMsg', f[1] || 'The train did not understand.');
       $('scan').disabled = false; $('join').disabled = false; $('update').disabled = false;
+      fetching = false; refreshButtons();
       break;
   }
+}
+
+// The page asks GitHub which version is published, so it can show whether an update is waiting.
+async function readLatest() {
+  try {
+    const r = await fetch('fw/version.txt', { cache: 'no-store' });
+    if (!r.ok) throw new Error('none');
+    latestVersion = (await r.text()).trim();
+    $('verLatest').textContent = latestVersion || 'none yet';
+  } catch (e) {
+    latestVersion = '';
+    $('verLatest').textContent = 'could not check';
+  }
+  refreshButtons();
 }
 
 function setUpdate(on) {
@@ -237,6 +275,8 @@ function refreshButtons() {
   $('grown').disabled = !linked;
   $('forget').disabled = !linked || !savedSsid;
   $('update').disabled = !linked || (!savedSsid && !updateOn);
+  $('fetch').disabled = !linked || !savedSsid || fetching;
+  $('fetch').textContent = latestVersion && trainVersion && latestVersion !== trainVersion ? 'Update this train to ' + latestVersion : 'Check for an update';
   if (!savedSsid && !updateOn && linked) say('updMsg', 'Save a Wi-Fi network first.');
   else if ($('updMsg').textContent === 'Save a Wi-Fi network first.') say('updMsg', '');
 }
@@ -300,7 +340,7 @@ async function firstHello() {
 // ---- connecting -------------------------------------------------------------
 function onDisconnected() {
   driveChar = statusChar = settingsChar = replyChar = null;
-  settingsReady = false;
+  settingsReady = false; fetching = false;
   $('light').disabled = true;
   $('connect').textContent = 'Connect to train';
   $('connect').classList.add('primary');
@@ -367,6 +407,7 @@ function holdStart(e) {
     $('settings').hidden = false;
     $('grownLabel').textContent = 'Close grown-up settings';
     $('newName').value = $('name').textContent === '-' ? '' : $('name').textContent;
+    readLatest();
     $('settings').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, 1000);
 }
@@ -406,6 +447,14 @@ $('update').addEventListener('click', () => {
   settingAction('UPDATE\t' + (updateOn ? '0' : '1'), 'updMsg', $('update'));
 });
 
+$('fetch').addEventListener('click', async () => {
+  if (!settingsChar) return;
+  fetching = true; refreshButtons();
+  say('fetchMsg', 'Asking the train to update.');
+  try { await sendSetting('FETCH'); }
+  catch (e) { fetching = false; refreshButtons(); say('fetchMsg', 'The train did not get that: ' + (e && e.message ? e.message : e)); }
+});
+
 $('rename').addEventListener('click', () => {
   const name = $('newName').value.trim();
   if (!name) { say('nameMsg', 'Type a name first.'); return; }
@@ -414,6 +463,7 @@ $('rename').addEventListener('click', () => {
 
 $('restart').addEventListener('click', () => settingAction('RESTART', 'nameMsg', null));
 
+readLatest();
 if (!navigator.bluetooth) say('msg', 'This browser cannot use Bluetooth. Open this page in Chrome on Android.');
 </script>
 </body>
