@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train link test</title>
+<style>
+  :root { --bg:#10151c; --panel:#1a222d; --line:#2b3644; --ink:#eef2f6; --dim:#93a1b3; --go:#2fbf71; --stop:#e5484d; --amber:#f5b83d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:1.45rem; margin:6px 0 2px; }
+  .sub { color:var(--dim); margin:0 0 18px; font-size:.95rem; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:#0f141a; border:1px solid var(--line); font-size:.95rem; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); }
+  .dot.on { background:var(--go); box-shadow:0 0 8px var(--go); }
+  .dot.busy { background:var(--amber); }
+  button { font:inherit; font-weight:700; color:var(--ink); border:0; border-radius:14px; padding:16px; width:100%; min-height:60px; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  button:focus-visible { outline:3px solid #7fb4ff; outline-offset:2px; }
+  #connect { background:#2a64d8; margin-top:14px; }
+  #connect.linked { background:#39475a; }
+  #flash { background:#39475a; font-size:1.35rem; min-height:120px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  #flash.on { background:#8a6a12; }
+  .lamp { width:34px; height:34px; border-radius:50%; background:#51606f; border:2px solid #0c1014; }
+  #flash.on .lamp { background:var(--amber); box-shadow:0 0 18px var(--amber); animation:blink .6s steps(1) infinite; }
+  @keyframes blink { 50% { background:#51606f; box-shadow:none; } }
+  @media (prefers-reduced-motion: reduce) { #flash.on .lamp { animation:none; } }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; }
+  dt { color:var(--dim); } dd { margin:0; font-weight:600; }
+  #msg { color:var(--amber); min-height:1.4em; margin:12px 2px 0; font-size:.95rem; }
+  footer { color:var(--dim); font-size:.8rem; margin-top:18px; text-align:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Train link test</h1>
+  <p class="sub">Phone to board over Bluetooth. One button, one light.</p>
+
+  <div class="panel">
+    <span class="pill"><span class="dot" id="dot"></span><span id="state">Not connected</span></span>
+    <button id="connect" type="button">Connect to train</button>
+    <p id="msg" role="status" aria-live="polite"></p>
+  </div>
+
+  <div class="panel">
+    <button id="flash" type="button" disabled aria-pressed="false">
+      <span class="lamp" aria-hidden="true"></span>
+      <span id="flashLabel">Flash the light</span>
+    </button>
+  </div>
+
+  <div class="panel">
+    <dl>
+      <dt>Board says</dt><dd id="says">nothing yet</dd>
+      <dt>Board on for</dt><dd id="uptime">-</dd>
+      <dt>Train name</dt><dd id="name">-</dd>
+    </dl>
+  </div>
+
+  <footer>Page version 1 &middot; works in Chrome on Android</footer>
+</main>
+
+<script>
+const SERVICE = '7a1e0001-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const COMMAND = '7a1e0002-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const STATUS  = '7a1e0003-3f2b-4c6d-9e10-5b0c2d7a4e11';
+
+const $ = id => document.getElementById(id);
+let device = null, commandChar = null, statusChar = null, flashing = false, busy = false;
+
+function setState(text, mode) {
+  $('state').textContent = text;
+  $('dot').className = 'dot' + (mode ? ' ' + mode : '');
+}
+function say(text) { $('msg').textContent = text || ''; }
+
+function showFlashing(on) {
+  flashing = on;
+  $('flash').classList.toggle('on', on);
+  $('flash').setAttribute('aria-pressed', on ? 'true' : 'false');
+  $('flashLabel').textContent = on ? 'Light is flashing. Tap to stop' : 'Flash the light';
+  $('says').textContent = on ? 'flashing' : 'not flashing';
+}
+
+function onStatus(event) {
+  const v = event.target.value;
+  if (!v || v.byteLength < 5) return;
+  showFlashing(v.getUint8(0) === 1);
+  const secs = v.getUint32(1, true);
+  $('uptime').textContent = secs < 60 ? secs + ' seconds' : Math.floor(secs / 60) + ' min ' + (secs % 60) + ' s';
+}
+
+function onDisconnected() {
+  commandChar = statusChar = null;
+  $('flash').disabled = true;
+  $('connect').textContent = 'Connect to train';
+  $('connect').classList.remove('linked');
+  setState('Not connected');
+  $('says').textContent = 'nothing yet';
+  $('uptime').textContent = '-';
+  say('The train disconnected.');
+}
+
+async function connect() {
+  if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
+  if (!navigator.bluetooth) {
+    say('This browser cannot use Bluetooth. Open this page in Chrome on Android.');
+    return;
+  }
+  try {
+    say('');
+    setState('Choosing a train', 'busy');
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    setState('Connecting', 'busy');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    commandChar = await service.getCharacteristic(COMMAND);
+    statusChar = await service.getCharacteristic(STATUS);
+    statusChar.addEventListener('characteristicvaluechanged', onStatus);
+    await statusChar.startNotifications();
+    try { onStatus({ target: { value: await statusChar.readValue() } }); } catch (e) {}
+    $('name').textContent = device.name || 'unnamed';
+    $('flash').disabled = false;
+    $('connect').textContent = 'Disconnect';
+    $('connect').classList.add('linked');
+    setState('Connected', 'on');
+  } catch (err) {
+    setState('Not connected');
+    say(err && err.name === 'NotFoundError' ? 'No train was chosen.' : 'Could not connect: ' + (err && err.message ? err.message : err));
+  }
+}
+
+async function toggleFlash() {
+  if (!commandChar || busy) return;
+  busy = true;
+  const want = !flashing;
+  try {
+    const data = Uint8Array.of(want ? 1 : 0);
+    if (commandChar.writeValueWithResponse) await commandChar.writeValueWithResponse(data);
+    else await commandChar.writeValue(data);
+    showFlashing(want);
+    say('');
+  } catch (err) {
+    say('The command did not get through: ' + (err && err.message ? err.message : err));
+  }
+  busy = false;
+}
+
+$('connect').addEventListener('click', connect);
+$('flash').addEventListener('click', toggleFlash);
+if (!navigator.bluetooth) say('This browser cannot use Bluetooth. Open this page in Chrome on Android.');
+</script>
+</body>
+</html>
