@@ -111,6 +111,7 @@
       <dl>
         <dt>On this train</dt><dd id="verTrain">-</dd>
         <dt>Latest published</dt><dd id="verLatest">checking</dd>
+        <dt>Last attempt</dt><dd id="lastFetch">none</dd>
       </dl>
       <div class="row"><button id="fetch" class="primary" type="button" disabled>Check for an update</button></div>
       <p class="note" id="fetchMsg" role="status" aria-live="polite"></p>
@@ -140,7 +141,7 @@
     </div>
   </section>
 
-  <footer>Page version 3 &middot; works in Chrome on Android</footer>
+  <footer>Page version 4 &middot; works in Chrome on Android</footer>
 </main>
 
 <script>
@@ -156,7 +157,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 let device = null, driveChar = null, statusChar = null, settingsChar = null, replyChar = null;
 let lightOn = false, updateOn = false, savedSsid = '', chosen = null, nets = [], settingsReady = false;
-let trainVersion = '', latestVersion = '', fetching = false;
+let trainVersion = '', latestVersion = '', fetching = false, quietUpdate = false;
 
 // Bluetooth allows one operation at a time, so everything goes through this queue.
 let chain = Promise.resolve();
@@ -197,6 +198,7 @@ function onReply(event) {
       $('saved').textContent = savedSsid || 'none';
       $('board').textContent = f[4] || '-';
       $('host').textContent = f[5] || '-';
+      $('lastFetch').textContent = f[6] || 'none';
       settingsReady = true;
       refreshButtons();
       break;
@@ -229,6 +231,7 @@ function onReply(event) {
     case 'FETCH':
       if (f[1] === 'joining') say('fetchMsg', 'Train is joining ' + f[2] + '.');
       else if (f[1] === 'checking') say('fetchMsg', 'Train is asking GitHub for the latest version.');
+      else if (f[1] === 'quiet') { quietUpdate = true; say('fetchMsg', 'This board is short of memory, so the train is switching Bluetooth off for the download. It will disconnect, update and restart by itself. Wait two minutes, then connect again.'); }
       else if (f[1] === 'loading') say('fetchMsg', 'Downloading version ' + f[2] + ': ' + f[3] + '%');
       else if (f[1] === 'same') { fetching = false; say('fetchMsg', 'Already up to date (version ' + f[2] + ').'); }
       else if (f[1] === 'done') { fetching = false; say('fetchMsg', 'Version ' + f[2] + ' is stored. The train is restarting; connect again in a few seconds.'); }
@@ -351,7 +354,8 @@ function onDisconnected() {
   $('pass').value = '';
   setUpdate(false);
   refreshButtons();
-  say('msg', 'The train disconnected.');
+  say('msg', quietUpdate ? 'The train is updating itself with Bluetooth off. Wait two minutes, then connect again and look at Last attempt in the grown-up settings.' : 'The train disconnected.');
+  quietUpdate = false;
 }
 
 async function connect() {
