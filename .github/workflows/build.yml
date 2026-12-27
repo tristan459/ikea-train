@@ -1,0 +1,67 @@
+# Compiles the train firmware whenever its code changes and publishes the
+# finished files under fw/, where the trains download them from.
+name: Build train firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'train_firmware/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-train-firmware
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Keep the compiler between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino-esp32-3.3.12-v1
+
+      - name: Install Arduino CLI
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/bin" sh -s 1.3.1
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install the ESP32 board package
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+
+      - name: Compile for both boards
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir out/esp32 train_firmware
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:PartitionScheme=min_spiffs --output-dir out/esp32c3 train_firmware
+
+      - name: Publish under fw/
+        run: |
+          VERSION=$(grep -oP '#define FIRMWARE_VERSION "\K[^"]+' train_firmware/config.h)
+          test -n "$VERSION"
+          mkdir -p fw
+          cp out/esp32/train_firmware.ino.bin fw/train-esp32.bin
+          cp out/esp32c3/train_firmware.ino.bin fw/train-esp32c3.bin
+          printf '%s\n' "$VERSION" > fw/version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add fw
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+          else
+            git commit -m "Publish firmware $VERSION"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
