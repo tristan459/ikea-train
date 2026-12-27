@@ -3,155 +3,418 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Train link test</title>
+<title>Train</title>
 <style>
-  :root { --bg:#10151c; --panel:#1a222d; --line:#2b3644; --ink:#eef2f6; --dim:#93a1b3; --go:#2fbf71; --stop:#e5484d; --amber:#f5b83d; }
+  :root { --bg:#10151c; --panel:#1a222d; --line:#2b3644; --ink:#eef2f6; --dim:#93a1b3; --go:#2fbf71; --stop:#e5484d; --amber:#f5b83d; --blue:#2a64d8; --btn:#39475a; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width:520px; margin:0 auto; padding:20px 16px 40px; }
-  h1 { font-size:1.45rem; margin:6px 0 2px; }
-  .sub { color:var(--dim); margin:0 0 18px; font-size:.95rem; }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:1.45rem; margin:6px 0 14px; }
+  h2 { font-size:1.05rem; margin:0 0 10px; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
   .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:#0f141a; border:1px solid var(--line); font-size:.95rem; }
   .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); }
   .dot.on { background:var(--go); box-shadow:0 0 8px var(--go); }
   .dot.busy { background:var(--amber); }
-  button { font:inherit; font-weight:700; color:var(--ink); border:0; border-radius:14px; padding:16px; width:100%; min-height:60px; cursor:pointer; }
+  button { font:inherit; font-weight:700; color:var(--ink); background:var(--btn); border:0; border-radius:14px; padding:14px 16px; width:100%; min-height:56px; cursor:pointer; touch-action:manipulation; }
   button:disabled { opacity:.45; cursor:default; }
-  button:focus-visible { outline:3px solid #7fb4ff; outline-offset:2px; }
-  #connect { background:#2a64d8; margin-top:14px; }
-  #connect.linked { background:#39475a; }
-  #flash { background:#39475a; font-size:1.35rem; min-height:120px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
-  #flash.on { background:#8a6a12; }
+  button:focus-visible, input:focus-visible { outline:3px solid #7fb4ff; outline-offset:2px; }
+  button.primary { background:var(--blue); }
+  button.danger { background:#5a2a2e; }
+  button.small { min-height:48px; padding:10px 14px; font-weight:600; }
+  #connect { margin-top:14px; }
+  #light { font-size:1.3rem; min-height:110px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  #light.on { background:#8a6a12; }
   .lamp { width:34px; height:34px; border-radius:50%; background:#51606f; border:2px solid #0c1014; }
-  #flash.on .lamp { background:var(--amber); box-shadow:0 0 18px var(--amber); animation:blink .6s steps(1) infinite; }
-  @keyframes blink { 50% { background:#51606f; box-shadow:none; } }
-  @media (prefers-reduced-motion: reduce) { #flash.on .lamp { animation:none; } }
+  #light.on .lamp { background:var(--amber); box-shadow:0 0 18px var(--amber); }
   dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; }
-  dt { color:var(--dim); } dd { margin:0; font-weight:600; }
-  #msg { color:var(--amber); min-height:1.4em; margin:12px 2px 0; font-size:.95rem; }
+  dt { color:var(--dim); } dd { margin:0; font-weight:600; overflow-wrap:anywhere; }
+  .note { color:var(--amber); min-height:1.4em; margin:10px 2px 0; font-size:.95rem; overflow-wrap:anywhere; }
+  .hint { color:var(--dim); font-size:.9rem; margin:8px 2px 0; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .row > * { flex:1; }
+  input[type=text], input[type=password] { font:inherit; color:var(--ink); background:#0f141a; border:1px solid var(--line); border-radius:12px; padding:13px 12px; width:100%; min-height:52px; }
+  label { display:block; color:var(--dim); font-size:.9rem; margin:12px 2px 6px; }
+  .check { display:flex; align-items:center; gap:10px; margin:10px 2px 0; color:var(--dim); font-size:.95rem; }
+  .check input { width:22px; height:22px; }
+  ul.nets { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
+  ul.nets button { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; font-weight:600; background:#0f141a; border:1px solid var(--line); }
+  ul.nets button[aria-pressed=true] { border-color:#7fb4ff; background:#16243a; }
+  .netname { overflow-wrap:anywhere; }
+  .sig { display:inline-flex; align-items:flex-end; gap:2px; height:18px; flex:none; }
+  .sig i { width:4px; background:#3b4858; border-radius:1px; }
+  .sig i.lit { background:var(--go); }
+  .sig i:nth-child(1){height:5px} .sig i:nth-child(2){height:9px} .sig i:nth-child(3){height:13px} .sig i:nth-child(4){height:18px}
+  .lock { color:var(--dim); font-size:.85rem; flex:none; }
+  #grown { position:relative; overflow:hidden; }
+  #grown .fill { position:absolute; left:0; top:0; bottom:0; width:0; background:rgba(127,180,255,.25); pointer-events:none; }
+  #grown.holding .fill { width:100%; transition:width 1s linear; }
+  #grown span { position:relative; }
+  #settings[hidden] { display:none; }
+  .sep { border:0; border-top:1px solid var(--line); margin:16px 0; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; background:#0f141a; border:1px solid var(--line); font-size:.85rem; font-weight:600; }
+  .badge.on { border-color:var(--go); color:var(--go); }
   footer { color:var(--dim); font-size:.8rem; margin-top:18px; text-align:center; }
+  @media (prefers-reduced-motion: reduce) { #grown.holding .fill { transition:none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Train link test</h1>
-  <p class="sub">Phone to board over Bluetooth. One button, one light.</p>
+  <h1 id="title">Train</h1>
 
   <div class="panel">
     <span class="pill"><span class="dot" id="dot"></span><span id="state">Not connected</span></span>
-    <button id="connect" type="button">Connect to train</button>
-    <p id="msg" role="status" aria-live="polite"></p>
+    <button id="connect" class="primary" type="button">Connect to train</button>
+    <p class="note" id="msg" role="status" aria-live="polite"></p>
   </div>
 
   <div class="panel">
-    <button id="flash" type="button" disabled aria-pressed="false">
+    <button id="light" type="button" disabled aria-pressed="false">
       <span class="lamp" aria-hidden="true"></span>
-      <span id="flashLabel">Flash the light</span>
+      <span id="lightLabel">Headlight</span>
     </button>
   </div>
 
   <div class="panel">
     <dl>
-      <dt>Board says</dt><dd id="says">nothing yet</dd>
-      <dt>Board on for</dt><dd id="uptime">-</dd>
       <dt>Train name</dt><dd id="name">-</dd>
+      <dt>Code version</dt><dd id="version">-</dd>
+      <dt>On for</dt><dd id="uptime">-</dd>
     </dl>
   </div>
 
-  <footer>Page version 1 &middot; works in Chrome on Android</footer>
+  <button id="grown" type="button" disabled><span class="fill" aria-hidden="true"></span><span id="grownLabel">Grown-ups: press and hold</span></button>
+
+  <section id="settings" hidden aria-label="Grown-up settings">
+    <div class="panel" style="margin-top:14px">
+      <h2>Wi-Fi for updates</h2>
+      <dl>
+        <dt>Saved network</dt><dd id="saved">none</dd>
+      </dl>
+      <div class="row">
+        <button id="scan" class="small" type="button">Find networks</button>
+        <button id="forget" class="small danger" type="button" disabled>Forget</button>
+      </div>
+      <ul class="nets" id="nets"></ul>
+      <div id="joinBox" hidden>
+        <label for="pass" id="passLabel">Password</label>
+        <input id="pass" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="63">
+        <div class="check"><input id="show" type="checkbox"><label for="show" style="margin:0">Show password</label></div>
+        <div class="row"><button id="join" class="primary" type="button">Save to train</button></div>
+      </div>
+      <p class="note" id="wifiMsg" role="status" aria-live="polite"></p>
+      <p class="hint">The train uses Wi-Fi only to receive new code. It is off during play.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Update mode <span class="badge" id="updBadge">off</span></h2>
+      <button id="update" type="button" disabled>Switch update mode on</button>
+      <p class="note" id="updMsg" role="status" aria-live="polite"></p>
+      <p class="hint">Switches itself off after 10 minutes.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Train name</h2>
+      <label for="newName">New name (up to 20 letters)</label>
+      <input id="newName" type="text" maxlength="20" autocomplete="off">
+      <div class="row">
+        <button id="rename" class="small" type="button">Save name</button>
+        <button id="restart" class="small" type="button">Restart train</button>
+      </div>
+      <p class="note" id="nameMsg" role="status" aria-live="polite"></p>
+      <dl style="margin-top:10px">
+        <dt>Board</dt><dd id="board">-</dd>
+        <dt>Network name</dt><dd id="host">-</dd>
+      </dl>
+    </div>
+  </section>
+
+  <footer>Page version 2 &middot; works in Chrome on Android</footer>
 </main>
 
 <script>
-const SERVICE = '7a1e0001-3f2b-4c6d-9e10-5b0c2d7a4e11';
-const COMMAND = '7a1e0002-3f2b-4c6d-9e10-5b0c2d7a4e11';
-const STATUS  = '7a1e0003-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const SERVICE  = '7a1e0001-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const DRIVE    = '7a1e0002-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const STATUS   = '7a1e0003-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const SETTINGS = '7a1e0004-3f2b-4c6d-9e10-5b0c2d7a4e11';
+const REPLY    = '7a1e0005-3f2b-4c6d-9e10-5b0c2d7a4e11';
 
 const $ = id => document.getElementById(id);
-let device = null, commandChar = null, statusChar = null, flashing = false, busy = false;
+const enc = new TextEncoder(), dec = new TextDecoder();
+const wait = ms => new Promise(r => setTimeout(r, ms));
 
-function setState(text, mode) {
-  $('state').textContent = text;
-  $('dot').className = 'dot' + (mode ? ' ' + mode : '');
-}
-function say(text) { $('msg').textContent = text || ''; }
+let device = null, driveChar = null, statusChar = null, settingsChar = null, replyChar = null;
+let lightOn = false, updateOn = false, savedSsid = '', chosen = null, nets = [], settingsReady = false;
 
-function showFlashing(on) {
-  flashing = on;
-  $('flash').classList.toggle('on', on);
-  $('flash').setAttribute('aria-pressed', on ? 'true' : 'false');
-  $('flashLabel').textContent = on ? 'Light is flashing. Tap to stop' : 'Flash the light';
-  $('says').textContent = on ? 'flashing' : 'not flashing';
-}
+// Bluetooth allows one operation at a time, so everything goes through this queue.
+let chain = Promise.resolve();
+function queued(fn) { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; }
 
+function setState(text, mode) { $('state').textContent = text; $('dot').className = 'dot' + (mode ? ' ' + mode : ''); }
+function say(id, text) { $(id).textContent = text || ''; }
+
+// ---- status from the train --------------------------------------------------
 function onStatus(event) {
   const v = event.target.value;
-  if (!v || v.byteLength < 5) return;
-  showFlashing(v.getUint8(0) === 1);
-  const secs = v.getUint32(1, true);
+  if (!v || v.byteLength < 8) return;
+  const flags = v.getUint8(1);
+  showLight((flags & 1) !== 0);
+  const secs = v.getUint32(3, true);
   $('uptime').textContent = secs < 60 ? secs + ' seconds' : Math.floor(secs / 60) + ' min ' + (secs % 60) + ' s';
 }
 
+function showLight(on) {
+  lightOn = on;
+  $('light').classList.toggle('on', on);
+  $('light').setAttribute('aria-pressed', on ? 'true' : 'false');
+  $('lightLabel').textContent = on ? 'Headlight is on' : 'Headlight';
+}
+
+// ---- settings answers from the train ---------------------------------------
+function onReply(event) {
+  const line = dec.decode(event.target.value);
+  const f = line.split('\t');
+  switch (f[0]) {
+    case 'INFO':
+      $('version').textContent = f[1] || '-';
+      $('name').textContent = f[2] || '-';
+      $('title').textContent = f[2] || 'Train';
+      savedSsid = f[3] || '';
+      $('saved').textContent = savedSsid || 'none';
+      $('board').textContent = f[4] || '-';
+      $('host').textContent = f[5] || '-';
+      settingsReady = true;
+      refreshButtons();
+      break;
+    case 'SCAN':
+      if (f[1] === 'begin') { nets = []; chosen = null; drawNets(); $('joinBox').hidden = true; say('wifiMsg', 'Looking for networks. This takes a few seconds.'); }
+      else if (f[1] === 'end') { say('wifiMsg', nets.length ? 'Tap your network.' : 'No networks found. The train only sees 2.4 GHz Wi-Fi.'); $('scan').disabled = false; }
+      else { say('wifiMsg', 'The scan did not work. Try again.'); $('scan').disabled = false; }
+      break;
+    case 'NET':
+      nets.push({ name: f[1], rssi: parseInt(f[2], 10), locked: f[3] === '1' });
+      drawNets();
+      break;
+    case 'WIFI':
+      $('join').disabled = false;
+      if (f[1] === 'joining') say('wifiMsg', 'Train is joining ' + f[2] + '. Up to 20 seconds.');
+      else if (f[1] === 'ok') { say('wifiMsg', 'Joined ' + f[2] + ' and saved. The train was given address ' + f[3] + '.'); $('joinBox').hidden = true; chosen = null; drawNets(); }
+      else if (f[1] === 'fail') say('wifiMsg', 'Not saved: ' + (f[2] || 'could not join') + '.');
+      else if (f[1] === 'forgotten') say('wifiMsg', 'Wi-Fi details removed from the train.');
+      break;
+    case 'UPDATE':
+      if (f[1] === 'joining') { say('updMsg', 'Joining ' + f[2] + '.'); }
+      else if (f[1] === 'on') { setUpdate(true); say('updMsg', 'Ready. In Arduino IDE pick the port ' + f[3] + ' at ' + f[2] + '.'); }
+      else if (f[1] === 'off') { setUpdate(false); say('updMsg', f[2] === 'timed out' ? 'Switched itself off after 10 minutes.' : 'Wi-Fi is off.'); }
+      else if (f[1] === 'fail') { setUpdate(false); say('updMsg', 'Could not start: ' + f[2] + '.'); }
+      else if (f[1] === 'loading') { say('updMsg', 'New code arriving: ' + f[2] + '%'); }
+      else if (f[1] === 'done') { say('updMsg', 'New code loaded. The train is restarting; connect again in a few seconds.'); }
+      else if (f[1] === 'error') { say('updMsg', 'The update failed (error ' + f[2] + '). The old code is still running.'); }
+      $('update').disabled = false;
+      break;
+    case 'NAME':
+      say('nameMsg', 'Name saved. Restart the train for it to show in the picker.');
+      break;
+    case 'RESTART':
+      say('nameMsg', 'Restarting. Connect again in a few seconds.');
+      break;
+    case 'ERR':
+      say('wifiMsg', f[1] || 'The train did not understand.');
+      $('scan').disabled = false; $('join').disabled = false; $('update').disabled = false;
+      break;
+  }
+}
+
+function setUpdate(on) {
+  updateOn = on;
+  $('updBadge').textContent = on ? 'on' : 'off';
+  $('updBadge').classList.toggle('on', on);
+  $('update').textContent = on ? 'Switch update mode off' : 'Switch update mode on';
+}
+
+function refreshButtons() {
+  const linked = !!settingsChar && settingsReady;
+  $('grown').disabled = !linked;
+  $('forget').disabled = !linked || !savedSsid;
+  $('update').disabled = !linked || (!savedSsid && !updateOn);
+  if (!savedSsid && !updateOn && linked) say('updMsg', 'Save a Wi-Fi network first.');
+  else if ($('updMsg').textContent === 'Save a Wi-Fi network first.') say('updMsg', '');
+}
+
+function bars(rssi) { return rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1; }
+
+function drawNets() {
+  const ul = $('nets');
+  ul.textContent = '';
+  nets.forEach(n => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', chosen === n.name ? 'true' : 'false');
+    const name = document.createElement('span'); name.className = 'netname'; name.textContent = n.name;
+    const right = document.createElement('span'); right.style.display = 'inline-flex'; right.style.alignItems = 'center'; right.style.gap = '10px';
+    const lock = document.createElement('span'); lock.className = 'lock'; lock.textContent = n.locked ? 'password' : 'open';
+    const sig = document.createElement('span'); sig.className = 'sig'; sig.setAttribute('role', 'img');
+    const lit = bars(n.rssi); sig.setAttribute('aria-label', 'signal ' + lit + ' of 4');
+    for (let i = 1; i <= 4; i++) { const bar = document.createElement('i'); if (i <= lit) bar.className = 'lit'; sig.appendChild(bar); }
+    right.append(lock, sig);
+    b.append(name, right);
+    b.addEventListener('click', () => choose(n));
+    li.appendChild(b);
+    ul.appendChild(li);
+  });
+}
+
+function choose(n) {
+  chosen = n.name;
+  drawNets();
+  $('joinBox').hidden = false;
+  $('pass').value = '';
+  $('pass').hidden = !n.locked;
+  $('passLabel').hidden = !n.locked;
+  $('show').parentElement.hidden = !n.locked;
+  $('passLabel').textContent = 'Password for ' + n.name;
+  say('wifiMsg', '');
+  if (n.locked) $('pass').focus();
+}
+
+// ---- sending ----------------------------------------------------------------
+function sendDrive(bytes) {
+  return queued(() => driveChar.writeValueWithResponse ? driveChar.writeValueWithResponse(Uint8Array.from(bytes)) : driveChar.writeValue(Uint8Array.from(bytes)));
+}
+function sendSetting(text) {
+  return queued(() => settingsChar.writeValueWithResponse ? settingsChar.writeValueWithResponse(enc.encode(text)) : settingsChar.writeValue(enc.encode(text)));
+}
+
+// The settings channel only works once the phone and train have paired.
+// The first time, Android shows a "Pair" prompt, so keep trying for a while.
+async function firstHello() {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (!device || !device.gatt.connected) return false;
+    try { await sendSetting('INFO'); return true; }
+    catch (e) { say('msg', 'Waiting for pairing. If the phone asks, tap Pair.'); await wait(1500); }
+  }
+  return false;
+}
+
+// ---- connecting -------------------------------------------------------------
 function onDisconnected() {
-  commandChar = statusChar = null;
-  $('flash').disabled = true;
+  driveChar = statusChar = settingsChar = replyChar = null;
+  settingsReady = false;
+  $('light').disabled = true;
   $('connect').textContent = 'Connect to train';
-  $('connect').classList.remove('linked');
+  $('connect').classList.add('primary');
   setState('Not connected');
-  $('says').textContent = 'nothing yet';
   $('uptime').textContent = '-';
-  say('The train disconnected.');
+  $('settings').hidden = true;
+  $('grownLabel').textContent = 'Grown-ups: press and hold';
+  $('pass').value = '';
+  setUpdate(false);
+  refreshButtons();
+  say('msg', 'The train disconnected.');
 }
 
 async function connect() {
   if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
-  if (!navigator.bluetooth) {
-    say('This browser cannot use Bluetooth. Open this page in Chrome on Android.');
-    return;
-  }
+  if (!navigator.bluetooth) { say('msg', 'This browser cannot use Bluetooth. Open this page in Chrome on Android.'); return; }
   try {
-    say('');
+    say('msg', '');
     setState('Choosing a train', 'busy');
     device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
     device.addEventListener('gattserverdisconnected', onDisconnected);
     setState('Connecting', 'busy');
     const server = await device.gatt.connect();
     const service = await server.getPrimaryService(SERVICE);
-    commandChar = await service.getCharacteristic(COMMAND);
+    driveChar = await service.getCharacteristic(DRIVE);
     statusChar = await service.getCharacteristic(STATUS);
+    settingsChar = await service.getCharacteristic(SETTINGS);
+    replyChar = await service.getCharacteristic(REPLY);
     statusChar.addEventListener('characteristicvaluechanged', onStatus);
-    await statusChar.startNotifications();
-    try { onStatus({ target: { value: await statusChar.readValue() } }); } catch (e) {}
+    replyChar.addEventListener('characteristicvaluechanged', onReply);
+    await queued(() => statusChar.startNotifications());
+    await queued(() => replyChar.startNotifications());
     $('name').textContent = device.name || 'unnamed';
-    $('flash').disabled = false;
+    $('light').disabled = false;
     $('connect').textContent = 'Disconnect';
-    $('connect').classList.add('linked');
+    $('connect').classList.remove('primary');
     setState('Connected', 'on');
+    const ok = await firstHello();
+    if (device && device.gatt.connected) say('msg', ok ? '' : 'Connected, but pairing did not finish, so settings are locked. Disconnect and try again.');
   } catch (err) {
     setState('Not connected');
-    say(err && err.name === 'NotFoundError' ? 'No train was chosen.' : 'Could not connect: ' + (err && err.message ? err.message : err));
+    say('msg', err && err.name === 'NotFoundError' ? 'No train was chosen.' : 'Could not connect: ' + (err && err.message ? err.message : err));
   }
 }
 
-async function toggleFlash() {
-  if (!commandChar || busy) return;
-  busy = true;
-  const want = !flashing;
-  try {
-    const data = Uint8Array.of(want ? 1 : 0);
-    if (commandChar.writeValueWithResponse) await commandChar.writeValueWithResponse(data);
-    else await commandChar.writeValue(data);
-    showFlashing(want);
-    say('');
-  } catch (err) {
-    say('The command did not get through: ' + (err && err.message ? err.message : err));
-  }
-  busy = false;
-}
-
+// ---- buttons ----------------------------------------------------------------
 $('connect').addEventListener('click', connect);
-$('flash').addEventListener('click', toggleFlash);
-if (!navigator.bluetooth) say('This browser cannot use Bluetooth. Open this page in Chrome on Android.');
+
+$('light').addEventListener('click', async () => {
+  if (!driveChar) return;
+  const want = !lightOn;
+  try { await sendDrive([2, want ? 1 : 0]); showLight(want); say('msg', ''); }
+  catch (e) { say('msg', 'The command did not get through: ' + (e && e.message ? e.message : e)); }
+});
+
+// Press and hold for one second to open the grown-up settings.
+let holdTimer = null;
+function holdStart(e) {
+  if ($('grown').disabled) return;
+  if (!$('settings').hidden) { $('settings').hidden = true; $('grownLabel').textContent = 'Grown-ups: press and hold'; return; }
+  $('grown').classList.add('holding');
+  holdTimer = setTimeout(() => {
+    $('grown').classList.remove('holding');
+    $('settings').hidden = false;
+    $('grownLabel').textContent = 'Close grown-up settings';
+    $('newName').value = $('name').textContent === '-' ? '' : $('name').textContent;
+    $('settings').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 1000);
+}
+function holdEnd() { clearTimeout(holdTimer); $('grown').classList.remove('holding'); }
+$('grown').addEventListener('pointerdown', holdStart);
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('grown').addEventListener(ev, holdEnd));
+$('grown').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) holdStart(e); });
+$('grown').addEventListener('keyup', holdEnd);
+$('grown').addEventListener('contextmenu', e => e.preventDefault());
+
+async function settingAction(text, msgId, button) {
+  if (!settingsChar) return;
+  if (button) button.disabled = true;
+  try { await sendSetting(text); }
+  catch (e) { say(msgId, 'The train did not get that: ' + (e && e.message ? e.message : e)); if (button) button.disabled = false; }
+}
+
+$('scan').addEventListener('click', () => { say('wifiMsg', 'Asking the train to look.'); settingAction('SCAN', 'wifiMsg', $('scan')); });
+
+$('show').addEventListener('change', () => { $('pass').type = $('show').checked ? 'text' : 'password'; });
+
+$('join').addEventListener('click', async () => {
+  const net = nets.find(n => n.name === chosen);
+  if (!net) return;
+  const pass = net.locked ? $('pass').value : '';
+  if (net.locked && pass.length < 8) { say('wifiMsg', 'Wi-Fi passwords are at least 8 characters.'); return; }
+  say('wifiMsg', 'Sending to the train.');
+  await settingAction('JOIN\t' + net.name + '\t' + pass, 'wifiMsg', $('join'));
+  $('pass').value = '';                    // do not keep the password on the page
+  $('show').checked = false; $('pass').type = 'password';
+});
+
+$('forget').addEventListener('click', () => settingAction('FORGET', 'wifiMsg', null));
+
+$('update').addEventListener('click', () => {
+  say('updMsg', updateOn ? 'Switching off.' : 'Switching on. Up to 20 seconds.');
+  settingAction('UPDATE\t' + (updateOn ? '0' : '1'), 'updMsg', $('update'));
+});
+
+$('rename').addEventListener('click', () => {
+  const name = $('newName').value.trim();
+  if (!name) { say('nameMsg', 'Type a name first.'); return; }
+  settingAction('NAME\t' + name.replace(/\t/g, ' '), 'nameMsg', null);
+});
+
+$('restart').addEventListener('click', () => settingAction('RESTART', 'nameMsg', null));
+
+if (!navigator.bluetooth) say('msg', 'This browser cannot use Bluetooth. Open this page in Chrome on Android.');
 </script>
 </body>
 </html>
