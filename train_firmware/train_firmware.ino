@@ -10,6 +10,7 @@
 //     If new code does not start properly, the train goes back to the old code.
 //   - Headlight on/off, and the throttle value with its safety timeout
 //     (no motor is driven until HAS_MOTOR is set in config.h).
+//   - Sounds on a piezo where one is fitted: a hello chirp at start-up and a horn.
 //
 // The Wi-Fi password is never printed to the Serial Monitor and never sent
 // back to a phone.
@@ -67,6 +68,16 @@ bool     newCodeOnTrial = false;   // true until this code has run long enough t
 bool     bluetoothDown = false;    // Bluetooth was shut down to make room for a download
 String   lastFetchNote;            // how the last self-update went, shown on the phone
 
+// Sounds: a list of notes, each a pitch in hertz (0 = silence) and a length in
+// milliseconds. A note with length 0 ends the list.
+struct Note { uint16_t hz; uint16_t ms; };
+const Note SOUND_HELLO[] = { {1500, 70}, {0, 40}, {2000, 110}, {0, 0} };
+const Note SOUND_HORN[]  = { {880, 170}, {0, 70}, {880, 420}, {0, 0} };
+const Note* playing = nullptr;     // the sound being played, or nullptr
+int      noteIndex = 0;
+uint32_t noteEnds = 0;
+volatile uint8_t soundWanted = 0;  // set by the phone: 1 = horn
+
 // Tell the board package that we decide when new code is "good" (see loop()).
 extern "C" bool verifyRollbackLater() { return true; }
 
@@ -92,6 +103,40 @@ void setThrottle(int value) {
   throttle = (int8_t)constrain(value, -100, 100);
   applyMotor();
   statusDue = true;
+}
+
+void startSound(const Note* sound) {
+#if HAS_PIEZO
+  playing = sound;
+  noteIndex = -1;
+  noteEnds = 0;
+#endif
+}
+
+void soundOff() {
+#if HAS_PIEZO
+  ledcWriteTone(PIN_PIEZO, 0);
+  playing = nullptr;
+#endif
+}
+
+// Plays the current sound one note at a time without holding anything else up.
+void soundLoop() {
+#if HAS_PIEZO
+  if (soundWanted) {
+    uint8_t which = soundWanted;
+    soundWanted = 0;
+    if (which == 1) startSound(SOUND_HORN);
+  }
+  if (!playing) return;
+  uint32_t now = millis();
+  if (noteIndex >= 0 && now < noteEnds) return;
+  noteIndex++;
+  const Note& note = playing[noteIndex];
+  if (note.ms == 0) { soundOff(); return; }
+  ledcWriteTone(PIN_PIEZO, note.hz);
+  noteEnds = now + note.ms;
+#endif
 }
 
 // Send one line of text to the phone on the settings-reply channel.
@@ -126,6 +171,9 @@ void sendStatus() {
   if (wifiJob == JOB_UPDATE_READY)      flags |= 0x04;
   if (savedSsid.length() > 0)           flags |= 0x08;
   if (otaRunning)                       flags |= 0x10;
+#if HAS_PIEZO
+  flags |= 0x20;                        // this train can make sounds
+#endif
   uint8_t msg[8] = {
     1,                                  // layout version of this message
     flags,
@@ -370,6 +418,7 @@ void goQuiet() {
   reply("FETCH\tquiet");
   noteFetch("started with Bluetooth off; no result recorded yet");
   delay(600);                              // let the phone receive that
+  soundOff();
   bluetoothDown = true;
   BLEDevice::deinit(true);
   delay(300);
@@ -600,6 +649,7 @@ class LinkEvents : public BLEServerCallbacks {
 //   1, speed   speed is a signed byte, -100 (full reverse) to 100 (full forward)
 //   2, on      headlight, 0 or 1
 //   3          stop
+//   4, sound   play a sound: 1 = horn
 class DriveEvents : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* c) override {
     size_t len = c->getLength();
@@ -609,6 +659,7 @@ class DriveEvents : public BLECharacteristicCallbacks {
       case 1: if (len >= 2) { setThrottle((int8_t)data[1]); lastDriveMs = millis(); } break;
       case 2: if (len >= 2) setHeadlight(data[1] != 0); break;
       case 3: setThrottle(0); break;
+      case 4: if (len >= 2) soundWanted = data[1]; break;
     }
   }
 };
@@ -678,6 +729,10 @@ void setup() {
 
   pinMode(PIN_HEADLIGHT, OUTPUT);
   digitalWrite(PIN_HEADLIGHT, LOW);
+#if HAS_PIEZO
+  ledcAttach(PIN_PIEZO, 2000, 10);
+  ledcWriteTone(PIN_PIEZO, 0);
+#endif
 
   char buf[32];
   snprintf(buf, sizeof(buf), "IKEA Train %04X", chipTag());
@@ -712,6 +767,7 @@ void setup() {
   if (lastFetchNote.length()) { Serial.print("Last self-update: "); Serial.println(lastFetchNote); }
   Serial.print("Memory: "); Serial.println(memoryNote());
   Serial.print("Bluetooth ready ("); Serial.print(BLEDevice::getBLEStackString()); Serial.println("). Waiting for a phone.");
+  startSound(SOUND_HELLO);
 }
 
 void loop() {
@@ -739,6 +795,7 @@ void loop() {
   }
 
   wifiLoop();
+  soundLoop();
 
   if (statusDue || now - lastStatus >= STATUS_EVERY_MS) {
     statusDue = false;

@@ -5,19 +5,20 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION "0.2.3"
+#define FIRMWARE_VERSION "0.3.0"
 
 // ---- Hardware fitted (0 = not wired yet, the code skips it) -----------------
 #define HAS_MOTOR   0
 #define HAS_SLIDER  0
 #define HAS_BATTERY 0
-#define HAS_PIEZO   0
+// HAS_PIEZO is set per board, below
 
 // ---- Pins -------------------------------------------------------------------
 #if CONFIG_IDF_TARGET_ESP32C3
   // Final train board: Waveshare ESP32-C3-Zero (see "Final train wiring.pdf")
   #define BOARD_LABEL       "ESP32-C3 train board"
   #define UPDATE_FILE       "train-esp32c3.bin"
+  #define HAS_PIEZO         0
   #define PIN_HEADLIGHT     6
   #define PIN_MOTOR_ENABLE  3
   #define PIN_MOTOR_PHASE   4
@@ -29,6 +30,7 @@
   // Bench board: duinotech ESP32-WROOM-32 (see "Bench wiring guide.pdf")
   #define BOARD_LABEL       "ESP32 bench board"
   #define UPDATE_FILE       "train-esp32.bin"
+  #define HAS_PIEZO         1     // bench step 1: piezo on IO33
   #define PIN_HEADLIGHT     2     // test LED for now; the bench guide uses 32
   #define PIN_MOTOR_ENABLE  27
   #define PIN_MOTOR_DIR_A   25
