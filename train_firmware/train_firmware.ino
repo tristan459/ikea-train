@@ -10,7 +10,8 @@
 //     If new code does not start properly, the train goes back to the old code.
 //   - Headlight on/off, and the throttle value with its safety timeout
 //     (no motor is driven until HAS_MOTOR is set in config.h).
-//   - Sounds on a piezo where one is fitted: a hello chirp at start-up and a horn.
+//   - Sounds on a piezo where one is fitted: a hello chirp at start-up, three
+//     horns to choose from, and two repeating sounds (forward chug, reverse beeper).
 //
 // The Wi-Fi password is never printed to the Serial Monitor and never sent
 // back to a phone.
@@ -68,15 +69,26 @@ bool     newCodeOnTrial = false;   // true until this code has run long enough t
 bool     bluetoothDown = false;    // Bluetooth was shut down to make room for a download
 String   lastFetchNote;            // how the last self-update went, shown on the phone
 
-// Sounds: a list of notes, each a pitch in hertz (0 = silence) and a length in
-// milliseconds. A note with length 0 ends the list.
-struct Note { uint16_t hz; uint16_t ms; };
-const Note SOUND_HELLO[] = { {1500, 70}, {0, 40}, {2000, 110}, {0, 0} };
-const Note SOUND_HORN[]  = { {880, 170}, {0, 70}, {880, 420}, {0, 0} };
+// Sounds: a list of notes. Each note is a pitch in hertz (0 = silence), a length
+// in milliseconds, and an optional second pitch: when that is set the piezo flips
+// quickly between the two, which sounds like a two-tone horn. Length 0 ends the list.
+struct Note { uint16_t hz; uint16_t ms; uint16_t hz2; };
+const Note SOUND_HELLO[]   = { {1500, 70, 0}, {0, 40, 0}, {2000, 110, 0}, {0, 0, 0} };
+const Note SOUND_HORN_1[]  = { {277, 180, 330}, {0, 80, 0}, {277, 550, 330}, {0, 0, 0} };   // low two-tone
+const Note SOUND_HORN_2[]  = { {185, 200, 0}, {0, 80, 0}, {185, 600, 0}, {0, 0, 0} };       // deep single tone
+const Note SOUND_HORN_3[]  = { {370, 180, 466}, {0, 80, 0}, {370, 550, 466}, {0, 0, 0} };   // mid two-tone
+const Note SOUND_CHUG[]    = { {130, 50, 0}, {0, 130, 0}, {110, 35, 0}, {0, 145, 0}, {110, 35, 0}, {0, 145, 0}, {110, 35, 0}, {0, 145, 0}, {0, 0, 0} };
+const Note SOUND_REVERSE[] = { {1000, 350, 0}, {0, 350, 0}, {0, 0, 0} };
+#define WARBLE_MS 15               // how fast a two-tone note flips between its pitches
 const Note* playing = nullptr;     // the sound being played, or nullptr
+const Note* repeating = nullptr;   // a sound that starts again whenever nothing else is playing
 int      noteIndex = 0;
 uint32_t noteEnds = 0;
-volatile uint8_t soundWanted = 0;  // set by the phone: 1 = horn
+uint32_t warbleFlips = 0;
+bool     warbleHigh = false;
+uint8_t  repeatMode = 0;           // 0 = none, 1 = forward chug, 2 = reverse beeper
+volatile uint8_t soundWanted = 0;  // set by the phone: 1 to 3 = the three horns
+volatile uint8_t repeatWanted = 255;  // set by the phone: a repeatMode value, 255 = no change
 
 // Tell the board package that we decide when new code is "good" (see loop()).
 extern "C" bool verifyRollbackLater() { return true; }
@@ -120,21 +132,52 @@ void soundOff() {
 #endif
 }
 
+// Stops the repeating sound as well as whatever is playing.
+void allSoundOff() {
+  repeating = nullptr;
+  repeatMode = 0;
+  soundOff();
+  statusDue = true;
+}
+
 // Plays the current sound one note at a time without holding anything else up.
 void soundLoop() {
 #if HAS_PIEZO
+  if (repeatWanted != 255) {
+    uint8_t mode = repeatWanted;
+    repeatWanted = 255;
+    repeatMode = (mode == 1 || mode == 2) ? mode : 0;
+    repeating = repeatMode == 1 ? SOUND_CHUG : repeatMode == 2 ? SOUND_REVERSE : nullptr;
+    if (playing == SOUND_CHUG || playing == SOUND_REVERSE) soundOff();
+    statusDue = true;
+  }
   if (soundWanted) {
     uint8_t which = soundWanted;
     soundWanted = 0;
-    if (which == 1) startSound(SOUND_HORN);
+    if (which == 1)      startSound(SOUND_HORN_1);
+    else if (which == 2) startSound(SOUND_HORN_2);
+    else if (which == 3) startSound(SOUND_HORN_3);
   }
-  if (!playing) return;
+  if (!playing) {
+    if (!repeating) return;
+    startSound(repeating);
+  }
   uint32_t now = millis();
-  if (noteIndex >= 0 && now < noteEnds) return;
+  if (noteIndex >= 0 && now < noteEnds) {
+    const Note& current = playing[noteIndex];
+    if (current.hz2 && now >= warbleFlips) {
+      warbleHigh = !warbleHigh;
+      warbleFlips = now + WARBLE_MS;
+      ledcWriteTone(PIN_PIEZO, warbleHigh ? current.hz2 : current.hz);
+    }
+    return;
+  }
   noteIndex++;
   const Note& note = playing[noteIndex];
   if (note.ms == 0) { soundOff(); return; }
   ledcWriteTone(PIN_PIEZO, note.hz);
+  warbleHigh = false;
+  warbleFlips = now + WARBLE_MS;
   noteEnds = now + note.ms;
 #endif
 }
@@ -173,6 +216,8 @@ void sendStatus() {
   if (otaRunning)                       flags |= 0x10;
 #if HAS_PIEZO
   flags |= 0x20;                        // this train can make sounds
+  if (repeatMode == 1)                  flags |= 0x40;
+  if (repeatMode == 2)                  flags |= 0x80;
 #endif
   uint8_t msg[8] = {
     1,                                  // layout version of this message
@@ -418,7 +463,7 @@ void goQuiet() {
   reply("FETCH\tquiet");
   noteFetch("started with Bluetooth off; no result recorded yet");
   delay(600);                              // let the phone receive that
-  soundOff();
+  allSoundOff();
   bluetoothDown = true;
   BLEDevice::deinit(true);
   delay(300);
@@ -641,6 +686,7 @@ class LinkEvents : public BLEServerCallbacks {
   void onDisconnect(BLEServer* server) override {
     if (phonesConnected > 0) phonesConnected = phonesConnected - 1;
     Serial.printf("Phone disconnected (%d left)\n", (int)phonesConnected);
+    if (phonesConnected == 0) repeatWanted = 0;      // no phone, no repeating sound
     BLEDevice::startAdvertising();
   }
 };
@@ -649,7 +695,8 @@ class LinkEvents : public BLEServerCallbacks {
 //   1, speed   speed is a signed byte, -100 (full reverse) to 100 (full forward)
 //   2, on      headlight, 0 or 1
 //   3          stop
-//   4, sound   play a sound: 1 = horn
+//   4, sound   play a sound once: 1, 2 or 3 = the three horns
+//   5, sound   repeating sound: 0 = none, 1 = forward chug, 2 = reverse beeper
 class DriveEvents : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* c) override {
     size_t len = c->getLength();
@@ -660,6 +707,7 @@ class DriveEvents : public BLECharacteristicCallbacks {
       case 2: if (len >= 2) setHeadlight(data[1] != 0); break;
       case 3: setThrottle(0); break;
       case 4: if (len >= 2) soundWanted = data[1]; break;
+      case 5: if (len >= 2) repeatWanted = data[1]; break;
     }
   }
 };
